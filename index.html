@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#10172e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Star Catcher</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: linear-gradient(135deg, #10172e, #253b67);
+    color: white; font-family: system-ui, Arial, sans-serif;
+  }
+  .game { width: min(94vw, 520px); text-align: center; }
+  h1 { margin: 8px 0; letter-spacing: 1px; }
+  p { margin: 6px 0 12px; color: #d9e5ff; }
+  .hud { display: flex; justify-content: space-between; margin: 8px 2px; font-weight: 700; }
+  canvas {
+    width: 100%; height: auto; display: block; border: 2px solid #8fb7ff;
+    border-radius: 16px; background: #101b38; box-shadow: 0 12px 35px #0006;
+    touch-action: none;
+  }
+  button {
+    margin: 12px 5px 0; padding: 11px 22px; border: 0; border-radius: 999px;
+    background: #ffd166; color: #20243a; font-weight: 800; font-size: 16px;
+  }
+  .hint { font-size: 13px; }
+</style>
+</head>
+<body>
+<main class="game">
+  <h1>⭐ Star Catcher</h1>
+  <p>सितारे पकड़ो और उल्कापिंडों से बचो!</p>
+  <div class="hud"><span>स्कोर: <span id="score">0</span></span><span>बेस्ट: <span id="best">0</span></span><span>❤️ <span id="lives">3</span></span></div>
+  <canvas id="board" width="480" height="600" aria-label="Star Catcher game"></canvas>
+  <button id="start">गेम शुरू करो</button>
+  <p class="hint">कंट्रोल: ← → या A / D दबाएँ। मोबाइल पर उंगली से खिलाड़ी को चलाएँ।</p>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('board');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const livesEl = document.getElementById('lives');
+  const startBtn = document.getElementById('start');
+  const W = canvas.width, H = canvas.height;
+  let player, items, score, lives, running, last, spawn, keys = {};
+  let best = Number(localStorage.getItem('starCatcherBest') || 0);
+  bestEl.textContent = best;
+
+  function reset() {
+    player = { x: W/2, y: H-58, w: 54, h: 28, speed: 6 };
+    items = []; score = 0; lives = 3; spawn = 0; running = true;
+    scoreEl.textContent = score; livesEl.textContent = lives;
+    startBtn.textContent = 'फिर से खेलो';
+    last = performance.now();
+    requestAnimationFrame(loop);
+  }
+  function addItem() {
+    const good = Math.random() < 0.68;
+    items.push({ x: 22 + Math.random()*(W-44), y: -24,
+      r: good ? 12 : 15, good, speed: 2.5 + Math.random()*2 + score*0.025,
+      spin: Math.random()*6 });
+  }
+  function drawBackground() {
+    ctx.fillStyle = '#101b38'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = '#ffffff';
+    for (let i=0;i<55;i++) {
+      const x = (i*97)%W, y = (i*151 + (performance.now()*0.025))%H;
+      ctx.globalAlpha = 0.25 + (i%4)*0.15;
+      ctx.fillRect(x,y,2,2);
+    }
+    ctx.globalAlpha = 1;
+  }
+  function drawPlayer() {
+    ctx.save(); ctx.translate(player.x, player.y);
+    ctx.fillStyle = '#70e1ff';
+    ctx.beginPath(); ctx.moveTo(0,-20); ctx.lineTo(25,12); ctx.lineTo(0,5); ctx.lineTo(-25,12); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.arc(0,-3,7,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+  }
+  function drawItem(o) {
+    ctx.save(); ctx.translate(o.x,o.y); ctx.rotate(o.spin);
+    if (o.good) {
+      ctx.fillStyle = '#ffd166'; ctx.beginPath();
+      for(let i=0;i<10;i++){ const a=i*Math.PI/5, r=i%2?o.r*.45:o.r; ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r); }
+      ctx.closePath(); ctx.fill();
+    } else {
+      ctx.fillStyle = '#ff6b6b'; ctx.beginPath(); ctx.arc(0,0,o.r,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#8b2538'; ctx.fillRect(-5,-3,10,6);
+    }
+    ctx.restore();
+  }
+  function endGame() {
+    running = false;
+    if (score > best) { best = score; localStorage.setItem('starCatcherBest', best); bestEl.textContent = best; }
+    drawBackground(); items.forEach(drawItem); drawPlayer();
+    ctx.fillStyle = '#0009'; ctx.fillRect(0,0,W,H);
+    ctx.textAlign = 'center'; ctx.fillStyle = 'white';
+    ctx.font = 'bold 38px system-ui'; ctx.fillText('गेम खत्म!',W/2,H/2-18);
+    ctx.font = '22px system-ui'; ctx.fillText('तुम्हारा स्कोर: '+score,W/2,H/2+22);
+    ctx.font = '16px system-ui'; ctx.fillText('दोबारा खेलने के लिए बटन दबाओ',W/2,H/2+58);
+  }
+  function loop(now) {
+    if (!running) return;
+    const dt = Math.min((now-last)/16.67, 2); last = now;
+    if (keys.ArrowLeft || keys.a || keys.A) player.x -= player.speed*dt;
+    if (keys.ArrowRight || keys.d || keys.D) player.x += player.speed*dt;
+    player.x = Math.max(28,Math.min(W-28,player.x));
+    spawn += dt;
+    if (spawn > Math.max(22,48-score*.25)) { addItem(); spawn=0; }
+    drawBackground();
+    for (let i=items.length-1;i>=0;i--) {
+      const o=items[i]; o.y += o.speed*dt; o.spin += 0.025*dt;
+      drawItem(o);
+      const hit = Math.abs(o.x-player.x)<o.r+20 && Math.abs(o.y-player.y)<o.r+14;
+      if (hit) {
+        if(o.good){ score+=10; scoreEl.textContent=score; }
+        else { lives--; livesEl.textContent=lives; }
+        items.splice(i,1);
+      } else if(o.y>H+25) items.splice(i,1);
+    }
+    drawPlayer();
+    if(lives<=0){ endGame(); return; }
+    requestAnimationFrame(loop);
+  }
+  window.addEventListener('keydown', e => { keys[e.key]=true; if(['ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault(); });
+  window.addEventListener('keyup', e => keys[e.key]=false);
+  let dragging=false;
+  canvas.addEventListener('pointerdown', e => { dragging=true; movePointer(e); });
+  canvas.addEventListener('pointermove', e => { if(dragging) movePointer(e); });
+  window.addEventListener('pointerup', () => dragging=false);
+  function movePointer(e) {
+    if(!player) return;
+    const r=canvas.getBoundingClientRect();
+    player.x=(e.clientX-r.left)*(W/r.width);
+  }
+  startBtn.addEventListener('click', reset);
+  drawBackground();
+  ctx.textAlign='center'; ctx.fillStyle='white';
+  ctx.font='bold 28px system-ui'; ctx.fillText('तैयार हो?',W/2,H/2-12);
+  ctx.font='17px system-ui'; ctx.fillText('सितारे पकड़ने के लिए गेम शुरू करो',W/2,H/2+24);
+})();
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+  }
+</script>
+</body>
+</html>
